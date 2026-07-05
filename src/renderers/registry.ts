@@ -1,6 +1,8 @@
 import type { RendererFactory } from "./contract";
 import { chladniRendererFactory } from "./chladni";
+import { circlePackingRendererFactory } from "./circlePacking";
 import { flowFieldRendererFactory } from "./flowField";
+import { lSystemTreeRendererFactory } from "./lSystemTree";
 import { noiseFieldRendererFactory } from "./noiseField";
 import { noteMandalaRendererFactory } from "./noteMandala";
 import { nullRendererFactory } from "./nullRenderer";
@@ -19,6 +21,8 @@ export const registry: Record<string, RendererFactory> = {
   voronoi: voronoiRendererFactory,
   "noise-field": noiseFieldRendererFactory,
   "note-mandala": noteMandalaRendererFactory,
+  "lsystem-tree": lSystemTreeRendererFactory,
+  "circle-packing": circlePackingRendererFactory,
 };
 
 export function registerRenderer(factory: RendererFactory): void {

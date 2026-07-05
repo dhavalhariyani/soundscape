@@ -434,7 +434,10 @@ export function mountControls(root: HTMLElement): void {
 
   // ------------------------------------------------------------- live (mic)
 
+  let micStarting = false;
+
   recordBtn.addEventListener("click", () => {
+    if (micStarting) return; // ignore clicks while the permission prompt is up
     if (micSession) {
       void stopRecording();
     } else {
@@ -442,19 +445,47 @@ export function mountControls(root: HTMLElement): void {
     }
   });
 
+  /** Puts the source controls back into their idle state after a mic failure or finish. */
+  function resetMicUI(): void {
+    fileInput.disabled = false;
+    recordBtn.disabled = false;
+    recordBtn.textContent = "Record microphone";
+    recordBtn.classList.remove("recording");
+    if (!recordBtn.querySelector(".rec-dot")) {
+      recordBtn.insertAdjacentHTML("afterbegin", '<span class="rec-dot">●</span>');
+    }
+    playBtn.disabled = !audioBuffer;
+  }
+
   async function startRecording(): Promise<void> {
     stopLive();
+    micStarting = true;
     playBtn.disabled = true;
     fileInput.disabled = true;
     setWorking(VOICE.recording);
 
-    micSession = await startMicSession();
+    try {
+      micSession = await startMicSession();
+    } catch (err) {
+      micSession = null;
+      resetMicUI();
+      const name = (err as DOMException)?.name;
+      if (name === "NotAllowedError" || name === "SecurityError") {
+        setIdle("The microphone was declined. Allow access in the browser and try again.");
+      } else if (name === "NotFoundError" || name === "NotReadableError") {
+        setIdle("No usable microphone was found. Check your input device and try again.");
+      } else {
+        setIdle("The microphone couldn't be started. Check the browser's permission settings.");
+      }
+      return;
+    } finally {
+      micStarting = false;
+    }
 
     liveRenderer = mountLiveRendererForMic();
     liveLoopHandle = startLiveLoop(liveRenderer, micSession.liveFeed);
     recordBtn.textContent = "■ Stop & develop";
     recordBtn.classList.add("recording");
-    recordBtn.querySelector(".rec-dot")?.remove();
     stageEmpty.style.display = "none";
     liveFrame.classList.add("active");
     showTab("live");
@@ -489,17 +520,24 @@ export function mountControls(root: HTMLElement): void {
     liveRenderer?.dispose();
     liveRenderer = null;
 
-    const bytes = await session.stop();
-    sourceName = `Recording ${new Date().toLocaleTimeString()}`;
-    const result = await analyzeFileBytes(bytes, (fraction) => {
-      setWorking(VOICE.developing(Math.round(fraction * 100)));
-    });
-
-    fileInput.disabled = false;
-    recordBtn.disabled = false;
-    recordBtn.textContent = "Record microphone";
-    recordBtn.classList.remove("recording");
-    recordBtn.insertAdjacentHTML("afterbegin", '<span class="rec-dot">●</span>');
-    onAnalyzed(result.dna, result.audioBuffer);
+    try {
+      const bytes = await session.stop();
+      // A click-and-immediately-stop recording produces a header-only blob
+      // that no decoder accepts — catch it with a clear message instead.
+      if (bytes.byteLength < 2000) {
+        resetMicUI();
+        setIdle("That recording was too short to develop. Hold the note a little longer.");
+        return;
+      }
+      sourceName = `Recording ${new Date().toLocaleTimeString()}`;
+      const result = await analyzeFileBytes(bytes, (fraction) => {
+        setWorking(VOICE.developing(Math.round(fraction * 100)));
+      });
+      resetMicUI();
+      onAnalyzed(result.dna, result.audioBuffer);
+    } catch {
+      resetMicUI();
+      setIdle("That recording couldn't be developed. Try recording again.");
+    }
   }
 }
