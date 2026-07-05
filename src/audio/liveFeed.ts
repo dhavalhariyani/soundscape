@@ -12,7 +12,9 @@ export interface LiveFeed {
 
 export function createLiveFeed(audioContext: AudioContext, source: AudioNode): LiveFeed {
   const analyser = audioContext.createAnalyser();
-  analyser.fftSize = 1024;
+  // 2048 samples covers ≥2 periods down to ~47 Hz at 48 kHz — enough for
+  // live autocorrelation pitch detection to reach the low end of a voice.
+  analyser.fftSize = 2048;
   analyser.smoothingTimeConstant = 0.7;
   source.connect(analyser);
 
@@ -27,7 +29,7 @@ export function createLiveFeed(audioContext: AudioContext, source: AudioNode): L
       let sumSquares = 0;
       for (let i = 0; i < amplitude.length; i++) sumSquares += amplitude[i] * amplitude[i];
       const rms = Math.sqrt(sumSquares / amplitude.length);
-      return { amplitude, frequency, rms };
+      return { amplitude, frequency, rms, sampleRate: audioContext.sampleRate };
     },
   };
 }

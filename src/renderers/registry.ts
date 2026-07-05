@@ -2,6 +2,7 @@ import type { RendererFactory } from "./contract";
 import { chladniRendererFactory } from "./chladni";
 import { flowFieldRendererFactory } from "./flowField";
 import { noiseFieldRendererFactory } from "./noiseField";
+import { noteMandalaRendererFactory } from "./noteMandala";
 import { nullRendererFactory } from "./nullRenderer";
 import { particleCloudsRendererFactory } from "./particleClouds";
 import { voronoiRendererFactory } from "./voronoi";
@@ -17,6 +18,7 @@ export const registry: Record<string, RendererFactory> = {
   "particle-clouds": particleCloudsRendererFactory,
   voronoi: voronoiRendererFactory,
   "noise-field": noiseFieldRendererFactory,
+  "note-mandala": noteMandalaRendererFactory,
 };
 
 export function registerRenderer(factory: RendererFactory): void {

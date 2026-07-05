@@ -20,6 +20,8 @@ export interface LiveFeatures {
   /** 0-1 normalized frequency-bin snapshot from AnalyserNode. */
   frequency: Uint8Array;
   rms: number;
+  /** AudioContext sample rate — lets live-mode consumers (e.g. cosmetic pitch detection) interpret `amplitude` in Hz. */
+  sampleRate: number;
 }
 
 export interface RendererMount {

@@ -1,5 +1,5 @@
 import { createTransform, type Transform } from "./shared/transform";
-import { hsl } from "./shared/palette";
+import { createPalette, hueFromChroma, type Palette } from "./shared/palette";
 import type {
   LiveFeatures,
   RenderFrameRequest,
@@ -12,7 +12,7 @@ import type { SeededRng } from "../determinism/prng";
 
 const CAPABILITIES: RendererCapabilities = {
   id: "particle-clouds",
-  version: 1,
+  version: 2,
   displayName: "Particle Clouds",
   contextKind: "2d",
   determinism: "bit-exact",
@@ -50,16 +50,29 @@ class ParticleCloudsRenderer implements SoundscapeRenderer {
   private emitters: Emitter[] = [];
   private particles: Particle[] = [];
   private spawnRng: SeededRng | null = null;
+  private palette: Palette | null = null;
+  /** CanvasGradient objects are cheap to reuse but costly to allocate — with
+   *  up to 6000 live particles across 300 steps, creating one per particle
+   *  per frame would mean millions of allocations for a single final render.
+   *  Cache by (hue, radius) bucket; the per-particle fade is applied via
+   *  globalAlpha at fill time instead of baking it into the gradient. */
+  private gradientCache = new Map<string, CanvasGradient>();
 
   init(mount: RendererMount): void {
     this.mount = mount;
     this.transform = createTransform(mount.width, mount.height);
-    this.emitters = deriveEmitters(mount);
+    const baseHue = hueFromChroma(mount.dna.summary.dominantChroma) + mount.rng.fork("hue").range(-15, 15);
+    this.palette = createPalette(mount.rng.fork("color"), baseHue);
+    this.emitters = deriveEmitters(mount, this.palette);
     this.particles = [];
     this.spawnRng = mount.rng.fork("spawn");
 
-    mount.ctx.fillStyle = "#0a0a0e";
-    mount.ctx.fillRect(0, 0, mount.width, mount.height);
+    const { ctx, width, height } = mount;
+    const grad = ctx.createRadialGradient(width / 2, height / 2, 0, width / 2, height / 2, Math.max(width, height) * 0.75);
+    grad.addColorStop(0, this.palette.paper);
+    grad.addColorStop(1, this.palette.background);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
   }
 
   liveFrame(live: LiveFeatures, frameIndex: number): void {
@@ -82,6 +95,8 @@ class ParticleCloudsRenderer implements SoundscapeRenderer {
     this.emitters = [];
     this.particles = [];
     this.spawnRng = null;
+    this.palette = null;
+    this.gradientCache.clear();
   }
 
   private stepFromDNA(stepIndex: number): void {
@@ -126,7 +141,12 @@ class ParticleCloudsRenderer implements SoundscapeRenderer {
       }
     });
 
-    // Advance and draw; drop dead particles.
+    // Advance and draw as soft glow blobs; drop dead particles. Additive
+    // ("lighter") blending is intentionally NOT used here — with thousands
+    // of overlapping particles it saturates whole regions to solid white
+    // within a few dozen steps, destroying seed-dependent color entirely
+    // (this is exactly what broke Flow Field's determinism before it was
+    // switched to plain alpha blending — same failure mode applies here).
     const alive: Particle[] = [];
     for (const p of this.particles) {
       p.x += p.vx;
@@ -136,20 +156,46 @@ class ParticleCloudsRenderer implements SoundscapeRenderer {
 
       const emitter = this.emitters[p.emitterIdx];
       const fade = 1 - p.life / p.maxLife;
-      ctx.fillStyle = hsl(emitter.hue, 80, 60, 0.55 * fade);
+      const radiusPx = Math.max(1.2, t.len(emitter.size * (0.6 + fade * 0.6)));
+
+      // Gradient coordinates are baked in at creation time, so a cached
+      // gradient is defined at the origin and the context is translated to
+      // the particle's position for each fill — this is what lets one
+      // cached CanvasGradient serve every particle sharing its (hue, radius
+      // bucket), instead of allocating a new gradient per particle.
+      ctx.save();
+      ctx.translate(t.x(p.x), t.y(p.y));
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = this.glowGradient(ctx, emitter.hue, radiusPx);
       ctx.beginPath();
-      ctx.arc(t.x(p.x), t.y(p.y), Math.max(0.6, t.len(emitter.size * fade)), 0, Math.PI * 2);
+      ctx.arc(0, 0, radiusPx, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
       alive.push(p);
     }
     // Cap total particle count to keep step cost bounded on long tracks.
     this.particles = alive.length > 6000 ? alive.slice(alive.length - 6000) : alive;
   }
+
+  /** Cached by (hue, radius) bucket — coordinates are relative to the origin; callers translate the context before filling. */
+  private glowGradient(ctx: CanvasRenderingContext2D, hue: number, radiusPx: number): CanvasGradient {
+    const radiusBucket = Math.max(1, Math.round(radiusPx));
+    const hueBucket = Math.round(hue) % 360;
+    const key = `${hueBucket}:${radiusBucket}`;
+    let grad = this.gradientCache.get(key);
+    if (grad) return grad;
+
+    grad = ctx.createRadialGradient(0, 0, 0, 0, 0, radiusBucket);
+    grad.addColorStop(0, `hsla(${hueBucket}, 90%, 72%, 0.85)`);
+    grad.addColorStop(0.45, `hsla(${hueBucket}, 85%, 58%, 0.4)`);
+    grad.addColorStop(1, `hsla(${hueBucket}, 85%, 50%, 0)`);
+    this.gradientCache.set(key, grad);
+    return grad;
+  }
 }
 
-function deriveEmitters(mount: RendererMount): Emitter[] {
+function deriveEmitters(mount: RendererMount, palette: Palette): Emitter[] {
   const originRng = mount.rng.fork("origins");
-  const colorRng = mount.rng.fork("color");
   const bands = mount.dna.timeline.bandEnergies;
   const bandCount = bands.length || 1;
 
@@ -160,9 +206,9 @@ function deriveEmitters(mount: RendererMount): Emitter[] {
     return {
       originX: originRng.range(0.2, 0.8),
       originY: originRng.range(0.2, 0.8),
-      hue: colorRng.range(0, 360),
+      hue: palette.hues[i % palette.hues.length],
       speed: 0.001 + frac * 0.01,
-      size: 0.02 - frac * 0.014,
+      size: 0.024 - frac * 0.015,
       spawnRate: 0.3 + meanEnergy * 8,
       meanEnergy,
     };
