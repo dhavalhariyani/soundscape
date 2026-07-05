@@ -2,7 +2,10 @@ import type { RendererFactory } from "./contract";
 import { chladniRendererFactory } from "./chladni";
 import { circlePackingRendererFactory } from "./circlePacking";
 import { flowFieldRendererFactory } from "./flowField";
+import { inkDiffusionRendererFactory } from "./inkDiffusion";
+import { lineArtRendererFactory } from "./lineArt";
 import { lSystemTreeRendererFactory } from "./lSystemTree";
+import { marbleFluidRendererFactory } from "./marbleFluid";
 import { noiseFieldRendererFactory } from "./noiseField";
 import { noteMandalaRendererFactory } from "./noteMandala";
 import { nullRendererFactory } from "./nullRenderer";
@@ -23,6 +26,9 @@ export const registry: Record<string, RendererFactory> = {
   "note-mandala": noteMandalaRendererFactory,
   "lsystem-tree": lSystemTreeRendererFactory,
   "circle-packing": circlePackingRendererFactory,
+  "ink-diffusion": inkDiffusionRendererFactory,
+  "marble-fluid": marbleFluidRendererFactory,
+  "line-art": lineArtRendererFactory,
 };
 
 export function registerRenderer(factory: RendererFactory): void {
