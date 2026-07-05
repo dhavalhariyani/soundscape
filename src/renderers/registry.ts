@@ -4,6 +4,7 @@ import { circlePackingRendererFactory } from "./circlePacking";
 import { flowFieldRendererFactory } from "./flowField";
 import { inkDiffusionRendererFactory } from "./inkDiffusion";
 import { lineArtRendererFactory } from "./lineArt";
+import { livingTreeRendererFactory } from "./livingTree";
 import { lSystemTreeRendererFactory } from "./lSystemTree";
 import { marbleFluidRendererFactory } from "./marbleFluid";
 import { noiseFieldRendererFactory } from "./noiseField";
@@ -29,6 +30,7 @@ export const registry: Record<string, RendererFactory> = {
   "ink-diffusion": inkDiffusionRendererFactory,
   "marble-fluid": marbleFluidRendererFactory,
   "line-art": lineArtRendererFactory,
+  "living-tree": livingTreeRendererFactory,
 };
 
 export function registerRenderer(factory: RendererFactory): void {
